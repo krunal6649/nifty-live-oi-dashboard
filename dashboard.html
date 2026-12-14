@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Open Interest</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root{--bg:#0f1420;--card:#171e2e;--line:#263049;--txt:#e6ebf5;--mut:#8a96b0;--call:#4caf50;--put:#f4665c;--acc:#4f8cff}
+  body.light{--bg:#f4f6fb;--card:#fff;--line:#e1e6f0;--txt:#1b2333;--mut:#66728a}
+  *{box-sizing:border-box}
+  html,body{overflow-x:hidden}
+  body{margin:0;font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt)}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid var(--line);position:relative}
+  header h1{font-size:18px;margin:0}
+  .pill{padding:3px 9px;border-radius:99px;font-size:12px;background:var(--line);color:var(--mut)}
+  .pill.live{background:#163d2c;color:#4ade80}.pill.err{background:#401b1b;color:#f87171}
+  .tabs{display:flex;gap:6px;overflow-x:auto;padding:8px 18px;border-bottom:1px solid var(--line)}
+  .tabs button{white-space:nowrap;border-radius:99px;color:var(--mut)}
+  .tabs button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+  .new{font-size:9px;background:#f59e0b;color:#000;border-radius:4px;padding:0 4px;margin-left:4px;vertical-align:middle}
+  .panel{display:none;position:absolute;right:18px;top:52px;z-index:20;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:230px;box-shadow:0 8px 30px rgba(0,0,0,.4)}
+  .panel.open{display:block}.panel label{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:13px}
+  main{padding:14px 18px;max-width:1500px;margin:auto}
+  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+  .bar>label,.bar>.fld{display:flex;flex-direction:column;font-size:11px;color:var(--mut);gap:4px}
+  select,input,button{background:var(--bg);color:var(--txt);border:1px solid var(--line);border-radius:7px;padding:6px 9px;font:inherit}
+  button{cursor:pointer}
+  .seg{display:flex;max-width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:7px}
+  .seg button{white-space:nowrap;border:0;border-radius:0;background:transparent;color:var(--mut)}
+  .seg button.on{background:var(--acc);color:#fff}
+  .time .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;width:100%}
+  .time input[type=range]{flex:1;min-width:200px}
+  body:not([data-tab=oi]) .oi-only{display:none!important}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .stat b{display:block;font-size:20px;margin-top:2px}.stat small{color:var(--mut)}
+  .up{color:#26a69a}.dn{color:#ef5350}.cc{color:var(--call)}.pp{color:var(--put)}
+  .grid{display:grid;grid-template-columns:1fr;gap:12px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+  .grid .card{margin-bottom:0}
+  .card h3{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .chartbox{position:relative;height:340px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:900px){.two{grid-template-columns:1fr}}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}
+  th{color:var(--mut);font-weight:500}
+  td.k{text-align:center;font-weight:600;background:rgba(79,140,255,.08)}
+  tr.atm td{background:rgba(79,140,255,.18)}
+  .itm{background:rgba(255,200,60,.07)}
+  .tag{font-size:11px;padding:1px 6px;border-radius:5px}
+  .LB{background:#163d2c;color:#4ade80}.SB{background:#401b1b;color:#f87171}.SC{background:#123247;color:#60a5fa}.LU{background:#3d3216;color:#fbbf24}
+  .msg{padding:30px;text-align:center;color:var(--mut)}
+  .sent{font-size:22px;font-weight:700}
+  .sum{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin:12px 0}
+  .sum .card{margin:0}
+  @media(max-width:700px){.sum{grid-template-columns:1fr 1fr;gap:8px}.sum .pc{grid-column:1/-1}.bars{height:150px!important}.bars .b span{font-size:14px!important}.sentbar .lbl{font-size:17px!important}}
+  .sentbar{display:flex;justify-content:space-between;align-items:center;margin-top:12px}
+  .sentbar .lbl{font-size:20px;font-weight:700}
+  .bars{display:flex;justify-content:space-around;align-items:flex-end;height:190px;border-bottom:1px solid var(--line);padding-top:24px}
+  .bars .b{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;width:38%}
+  .bars .b span{font-size:16px;margin-bottom:6px;white-space:nowrap}
+  .bars .b i{display:block;width:70%;border-radius:6px 6px 0 0;min-height:4px}
+  .bars .b i.neg{opacity:.45;background-image:repeating-linear-gradient(45deg,transparent 0 6px,rgba(0,0,0,.35) 6px 12px)}
+  .blab{display:flex;justify-content:space-around;margin-top:8px;font-weight:600}
+  body.pf .bars,body.pf .blab{flex-direction:row-reverse}
+  .donut{width:180px;height:180px;border-radius:50%;margin:14px auto 6px;display:grid;place-items:center}
+  .donut div{width:110px;height:110px;border-radius:50%;background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .donut b{font-size:26px}
+  .leg{display:flex;justify-content:center;gap:16px;font-size:13px;flex-wrap:wrap}
+  .tf td,.tf th{text-align:center;white-space:nowrap}
+  .tf tr{cursor:pointer}.tf tr.sel td{background:rgba(79,140,255,.18)}
+  .split{display:flex;height:12px;border-radius:6px;overflow:hidden;min-width:80px;background:var(--line)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+  .chips button{border-radius:99px;padding:3px 10px;font-size:12px}.chips button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+  .chain{overflow:auto;max-height:640px}.chain table{min-width:900px;font-size:12px}
+  .chain thead th{position:sticky;top:0;background:var(--card)}
+  .chain:not(.allg) .gk{display:none}
+  .note{color:var(--mut);font-size:12.5px}
+  .guide .card{padding:18px 20px}.guide h2{font-size:20px;margin:0 0 12px}.guide p,.guide li{color:var(--mut);line-height:1.6}
+  .guide li b{color:var(--txt)}.guide ol{padding-left:22px;margin:0}.guide li{margin:8px 0}
+  .guide td,.guide th{text-align:left;padding:9px 8px}.guide th{color:var(--txt);font-weight:600}
+  .guide details{border-top:1px solid var(--line);padding:10px 0}.guide summary{cursor:pointer;font-weight:600;color:var(--txt)}
+  .symwrap{position:relative}
+  .symbtn{display:flex;align-items:center;gap:8px;min-width:210px;padding:4px 8px;border-radius:10px}
+  .symbtn b{flex:1;text-align:left;font-size:15px}
+  .arrows i{font-style:normal;font-size:18px;padding:0 6px;color:var(--mut)}
+  .ico{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;color:#fff;font-size:10px;font-weight:700;flex:none}
+  .dd{display:none;position:absolute;left:0;top:44px;z-index:30;width:330px;max-width:92vw;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;box-shadow:0 10px 36px rgba(0,0,0,.5)}
+  .dd{color:var(--txt);font-size:14px}.dd.open{display:block}.symbtn{color:var(--txt)}
+  .dd input{width:100%;margin-bottom:8px}
+  .ddlist{max-height:360px;overflow:auto}
+  .dd h5{margin:10px 4px 4px;font-size:11px;letter-spacing:.05em;color:var(--mut);font-weight:600;display:flex;justify-content:space-between}
+  .dd h5 a{color:var(--acc);cursor:pointer;font-weight:500}
+  .dd .it{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;cursor:pointer}
+  .dd .it:hover{background:rgba(79,140,255,.12)}.dd .it.cur{background:rgba(79,140,255,.22)}
+  .dd .it.off{opacity:.45;cursor:not-allowed}
+  .dd .it span.nm{flex:1;font-weight:600}.dd .it small{color:var(--mut)}
+  .dd .star{color:var(--mut);font-size:17px;padding:0 4px}.dd .star.on{color:#f59e0b}
+  .dd .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:3px 10px 3px 4px;margin:2px 4px 2px 0;cursor:pointer;font-size:12.5px}
+  .dd .hint{border:1px dashed var(--line);border-radius:8px;padding:8px;color:var(--mut);font-size:12px;margin:4px 0}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body data-tab="oi">
+<header>
+  <h1>📊 Live Open Interest</h1>
+  <span id="status" class="pill">connecting…</span>
+  
+  <span id="clock" class="pill"></span>
+  <span id="cd" class="pill" style="cursor:pointer;background:#123247;color:#60a5fa" title="Click to refresh now">⟳ next refresh in 30s</span>
+  <span style="flex:1"></span>
+  <button id="gear" title="Chart settings">⚙ Settings</button>
+  <button onclick="document.body.classList.toggle('light')">🌓 Theme</button>
+  <div class="panel" id="panel">
+    <b>Chart Settings</b>
+    <label><input type="checkbox" id="sLot"> Show Lot (OI × lot size)</label>
+    <label><input type="checkbox" id="sPut"> Put First</label>
+    <label><input type="checkbox" id="sSwap"> Call green / Put red (stockmojo style)</label>
+    <label><input type="checkbox" id="sGk"> Option Chain: show all Greeks</label>
+    <button onclick="document.getElementById('panel').classList.remove('open')">Done</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-t="oi" class="on">Open Interest</button>
+  <button data-t="multi">Multi OI &amp; Volume</button>
+  <button data-t="pcr">Put-Call Ratio</button>
+  <button data-t="pain">Max Pain</button>
+  <button data-t="gex">Gamma Exposure<span class="new">NEW</span></button>
+  <button data-t="chain">Option Chain</button>
+</nav>
+
+<main>
+  <div class="bar">
+    <div class="fld">Symbol<div class="symwrap"><button id="symBtn" class="symbtn" type="button"><span id="symIco" class="ico">50</span><b id="symName">NIFTY</b><span class="arrows"><i id="symPrev">‹</i><i id="symNext">›</i></span></button>
+      <div class="dd" id="symDd"><input id="symQ" placeholder="Search index or stock…" autocomplete="off"><div class="ddlist" id="symList"></div></div></div></div>
+    <label>Mode<div class="seg" id="mode"><button data-v="live" class="on">Live</button><button data-v="hist">Historical</button></div></label>
+    <label>Date<select id="day"></select></label>
+    <label>Expiry<select id="expiry"></select></label>
+    <label>Units<select id="units"><option value="1">Contracts</option><option value="lot">× Lot size</option></select></label>
+    <label>Lot size<input id="lot" type="number" value="65" style="width:70px"></label>
+    <label>Strikes around ATM<select id="range"><option value="0">All</option><option value="5">5</option><option value="10" selected>10</option><option value="20">20</option></select></label>
+    <label class="oi-only">Min strike<input id="kmin" type="number" placeholder="auto" style="width:90px"></label>
+    <label class="oi-only">Max strike<input id="kmax" type="number" placeholder="auto" style="width:90px"></label>
+    <label class="oi-only">View<div class="seg" id="view"><button data-v="both" class="on">Change+Total</button><button data-v="chg">Change</button><button data-v="tot">Total</button></div></label>
+    <button id="reset">Reset</button>
+  </div>
+
+  <div class="bar time">
+    <div class="row">
+      <span class="pill oi-only">Compare from</span>
+      <div class="seg oi-only" id="intv">
+        <button data-v="0" class="on">All day</button><button data-v="1">1m</button><button data-v="3">3m</button><button data-v="5">5m</button>
+        <button data-v="10">10m</button><button data-v="15">15m</button><button data-v="30">30m</button>
+        <button data-v="60">1h</button><button data-v="120">2h</button><button data-v="180">3h</button>
+      </div>
+      <span class="pill">Time</span><span class="pill" id="tlabel">--:--</span>
+      <input type="range" id="tslider" min="0" max="0" value="0">
+      <button id="replay">▶ Replay</button>
+    </div>
+  </div>
+
+  <div id="msg" class="msg" style="display:none"></div>
+
+  <!-- ============ TAB: OPEN INTEREST ============ -->
+  <div id="v-oi">
+    <div class="card sentbar"><div><h3 style="margin:0">📊 Market Sentiment</h3><small id="sumRange" style="color:var(--mut)"></small></div><span class="lbl" id="sumSent">–</span></div>
+    <div class="sum">
+      <div class="card"><h3>OI Change</h3><div class="bars" id="sumChg"></div><div class="blab"><span class="cc">CALL</span><span class="pp">PUT</span></div></div>
+      <div class="card"><h3>Total OI</h3><div class="bars" id="sumTot"></div><div class="blab"><span class="cc">CALL</span><span class="pp">PUT</span></div></div>
+      <div class="card pc"><h3>Put/Call Ratio</h3><div class="donut" id="sumDonut"><div><small>PCR</small><b id="sumPcr">–</b></div></div><div class="leg" id="sumLeg"></div></div>
+    </div>
+    <div class="card"><h3>OI change by timeframe <small style="color:var(--mut);font-weight:400">tap a row to open it</small></h3>
+      <div style="overflow:auto"><table class="tf" id="tfTbl"></table></div>
+      <small class="note">Each row = total Call and Put OI added (or cut, shown with −) in the last N minutes, up to the selected time. Chg-PCR = Put OI added ÷ Call OI added.</small></div>
+    <div class="stats" id="stats"></div>
+    <div class="grid" id="charts">
+      <div class="card" id="comboCard"><h3><span>OI by strike</span><span><span class="cc">■ CALL</span> <span class="pp">■ PUT</span> · solid = OI · hatched = OI Increase · outline = OI Decrease</span></h3><div class="chartbox"><canvas id="comboChart"></canvas></div></div>
+      <div class="card" id="chgCard"><h3><span>Change in OI <small id="chgRange" style="color:var(--mut)"></small></span><span><span class="cc">■ CALL</span> <span class="pp">■ PUT</span></span></h3><div class="chartbox"><canvas id="chgChart"></canvas></div></div>
+      <div class="card" id="totCard"><h3><span>Total OI</span><span><span class="cc">■ CALL</span> <span class="pp">■ PUT</span></span></h3><div class="chartbox"><canvas id="totChart"></canvas></div></div>
+      <div class="two">
+        <div class="card"><h3>Put/Call Ratio vs Spot (today)</h3><div class="chartbox" style="height:280px"><canvas id="pcrChart"></canvas></div></div>
+        <div class="card"><h3>Cumulative OI change through the day</h3><div class="chartbox" style="height:280px"><canvas id="flowChart"></canvas></div></div>
+      </div>
+      <div class="card"><h3>Strike-wise table &amp; buildup</h3><div style="overflow:auto"><table id="tbl"></table></div>
+        <small class="note">Buildup shows when you pick an interval: price ↑ + OI ↑ = Long Buildup · price ↓ + OI ↑ = Short Buildup · price ↑ + OI ↓ = Short Covering · price ↓ + OI ↓ = Long Unwinding. On "All day" it shows Writing (OI added) or Unwinding (OI cut).</small></div>
+    </div>
+  </div>
+
+  <div id="guide" class="guide"></div>
+
+  <!-- ============ OTHER TABS ============ -->
+  <div id="v-other" style="display:none"><div id="otherBody"></div></div>
+</main>
+
+<script>
+
+const $=id=>document.getElementById(id);
+const st={symbol:'NIFTY',mode:'live',view:'both',intv:0,tab:'oi',times:[],meta:null,data:null,replay:null,multi:[],swap:true,putFirst:false,allg:false};
+try{const s=JSON.parse(localStorage.getItem('oiSet')||'{}'); ['swap','putFirst','allg'].forEach(k=>{ if(typeof s[k]==='boolean') st[k]=s[k]; });}catch(e){}
+const css=v=>getComputedStyle(document.body).getPropertyValue(v).trim();
+function applySet(){
+  const r=document.body.style;
+  if(st.swap){r.setProperty('--call','#4caf50');r.setProperty('--put','#f4665c');} else {r.setProperty('--call','#ef5350');r.setProperty('--put','#26a69a');}
+  document.body.classList.toggle('pf',st.putFirst);
+  try{localStorage.setItem('oiSet',JSON.stringify({swap:st.swap,putFirst:st.putFirst,allg:st.allg}));}catch(e){}
+}
+applySet();
+const fmt=n=>{const a=Math.abs(n);return a>=1e7?(n/1e7).toFixed(2)+' Cr':a>=1e5?(n/1e5).toFixed(2)+' L':a>=1e3?(n/1e3).toFixed(1)+' K':Math.round(n)+'';};
+const f2=(n,d=2)=>n==null||isNaN(n)?'–':(+n).toFixed(d);
+const tstr=ts=>new Date(ts*1000).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata',hour12:false});
+const mult=()=>$('units').value==='lot'?(+$('lot').value||1):1;
+const api=async(p,q)=>(await fetch(p+'?'+new URLSearchParams(q))).json();
+const card=(t,v,s='',cls='')=>`<div class="stat"><small>${t}</small><b class="${cls}">${v}</b><small>${s}</small></div>`;
+function seg(id,key,cb){$(id).querySelectorAll('button').forEach(b=>b.onclick=()=>{$(id).querySelectorAll('button').forEach(x=>x.classList.remove('on'));b.classList.add('on');st[key]=isNaN(+b.dataset.v)?b.dataset.v:+b.dataset.v;cb&&cb();});}
+function hatch(color){const c=document.createElement('canvas');c.width=c.height=8;const x=c.getContext('2d');x.fillStyle=color;x.globalAlpha=.3;x.fillRect(0,0,8,8);x.globalAlpha=1;x.strokeStyle=color;x.lineWidth=2;
+  x.beginPath();x.moveTo(0,8);x.lineTo(8,0);x.moveTo(-2,2);x.lineTo(2,-2);x.moveTo(6,10);x.lineTo(10,6);x.stroke();return x.createPattern(c,'repeat');}
+
+// dashed vertical "spot" line
+const spotLine={id:'spotLine',afterDatasetsDraw(c){const s=c.options.plugins.spotLine;if(!s||s.index==null)return;
+  const x=c.scales.x,y=c.scales.y,px=x.getPixelForValue(s.index),ctx=c.ctx;ctx.save();
+  ctx.strokeStyle=css('--acc');ctx.setLineDash([5,4]);ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(px,y.top);ctx.lineTo(px,y.bottom);ctx.stroke();
+  ctx.setLineDash([]);ctx.fillStyle=css('--acc');ctx.font='12px system-ui';ctx.fillText('Spot '+s.spot,px+5,y.top+12);ctx.restore();}};
+Chart.register(spotLine);
+const baseScales=(stacked)=>({x:{stacked,ticks:{color:css('--mut'),maxRotation:60},grid:{display:false}},y:{stacked,ticks:{color:css('--mut'),callback:v=>fmt(v)},grid:{color:css('--line')}}});
+function barChart(id,stacked){return new Chart($(id),{type:'bar',data:{labels:[],datasets:[]},options:{maintainAspectRatio:false,animation:{duration:250},
+  plugins:{legend:{display:false},spotLine:{},tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${fmt(c.raw)}`}}},scales:baseScales(stacked)}});}
+const combo=barChart('comboChart',true), chg=barChart('chgChart',false), tot=barChart('totChart',false);
+const lineOpt=(y1)=>({maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{labels:{color:'#8a96b0'}}},
+  scales:{x:{ticks:{color:'#8a96b0',maxTicksLimit:10},grid:{display:false}},y:{position:'left',ticks:{color:'#8a96b0'},grid:{color:css('--line')}},...(y1?{y1:{position:'right',grid:{display:false},ticks:{color:'#4f8cff'}}}:{})}});
+const pcrC=new Chart($('pcrChart'),{type:'line',data:{labels:[],datasets:[{label:'PCR',data:[],borderColor:'#fbbf24',pointRadius:0,yAxisID:'y',tension:.2},{label:'Spot',data:[],borderColor:'#4f8cff',pointRadius:0,yAxisID:'y1',tension:.2}]},options:lineOpt(true)});
+const flow=new Chart($('flowChart'),{type:'line',data:{labels:[],datasets:[{label:'Call OI added',data:[],borderColor:'#ef5350',pointRadius:0,tension:.2},{label:'Put OI added',data:[],borderColor:'#26a69a',pointRadius:0,tension:.2}]},
+  options:{...lineOpt(false),plugins:{legend:{labels:{color:'#8a96b0'}},tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${fmt(c.raw*mult())}`}}},scales:{x:{ticks:{color:'#8a96b0',maxTicksLimit:10}},y:{ticks:{color:'#8a96b0',callback:v=>fmt(v*mult())}}}}});
+
+// dynamic charts used by the other tabs
+const CH={};
+function mk(id,cfg){if(CH[id])CH[id].destroy();CH[id]=new Chart($(id),cfg);return CH[id];}
+function killDyn(){Object.keys(CH).forEach(k=>{CH[k].destroy();delete CH[k];});}
+
+// ---------- OI tab helpers ----------
+const TFS=[[0,'All day'],[1,'1m'],[3,'3m'],[5,'5m'],[10,'10m'],[15,'15m'],[30,'30m'],[60,'1h'],[120,'2h'],[180,'3h']];
+function sentOf(cc,pc){const t=Math.abs(cc)+Math.abs(pc);const sc=t?(pc-cc)/t*100:0;
+  const l=sc>=60?'Very Bullish':sc>=20?'Bullish':sc<=-60?'Very Bearish':sc<=-20?'Bearish':'Neutral';
+  return {label:l,score:Math.round(Math.abs(sc)),cls:sc>=20?'up':sc<=-20?'dn':''};}
+function twoBars(id,c,p){const m=mult(),mx=Math.max(Math.abs(c),Math.abs(p))||1;
+  const bar=(v,col)=>`<div class="b"><span class="${v<0?'dn':''}">${v<0?'−':''}${fmt(Math.abs(v)*m)}</span><i class="${v<0?'neg':''}" style="height:${Math.max(2,Math.abs(v)/mx*100)}%;background-color:${css(col)}"></i></div>`;
+  $(id).innerHTML=bar(c,'--call')+bar(p,'--put');}
+function renderSummary(d){
+  const t=d.totals,s=sentOf(t.ce_chg,t.pe_chg);
+  $('sumSent').innerHTML=`<span class="${s.cls}">${s.label} · ${s.score}%</span>`;
+  $('sumRange').textContent=d.from_ts?`${tstr(d.from_ts)} → ${tstr(d.to_ts)}`:`since open → ${tstr(d.to_ts)}`;
+  twoBars('sumChg',t.ce_chg,t.pe_chg);twoBars('sumTot',t.ce_oi,t.pe_oi);
+  const pp=t.pe_oi+t.ce_oi?t.pe_oi/(t.pe_oi+t.ce_oi)*100:50;
+  $('sumDonut').style.background=`conic-gradient(${css('--put')} 0 ${pp}%, ${css('--call')} ${pp}% 100%)`;
+  $('sumPcr').textContent=d.pcr??'–';
+  $('sumLeg').innerHTML=`<span class="pp">■ Put OI ${pp.toFixed(0)}%</span><span class="cc">■ Call OI ${(100-pp).toFixed(0)}%</span>`;
+}
+async function loadTimeframes(to){
+  const base={symbol:st.symbol,day:$('day').value,expiry:$('expiry').value,to,lite:'1'};
+  const res=await Promise.all(TFS.map(async([m])=>{const q={...base};if(m)q.from=to-m*60;const d=await api('/api/oi',q);return d.error?null:d;}));
+  const mul=mult();
+  $('tfTbl').innerHTML='<tr><th>Timeframe</th><th class="cc">Call ΔOI</th><th class="pp">Put ΔOI</th><th>Call vs Put</th><th>Chg-PCR</th><th>Sentiment</th></tr>'+
+    res.map((d,i)=>{if(!d)return'';const [m,name]=TFS[i],t=d.totals,s=sentOf(t.ce_chg,t.pe_chg);
+      const a=Math.abs(t.ce_chg),b=Math.abs(t.pe_chg),sum=a+b||1,sg=v=>(v<0?'−':'')+fmt(Math.abs(v)*mul);
+      const short=m&&!d.from_ts?' <small style="color:var(--mut)">(not enough data)</small>':'';
+      return `<tr data-m="${m}" class="${m===st.intv?'sel':''}"><td><b>${name}</b>${short}</td><td class="cc">${sg(t.ce_chg)}</td><td class="pp">${sg(t.pe_chg)}</td>
+        <td><div class="split"><i style="width:${a/sum*100}%;background:${css('--call')}"></i><i style="width:${b/sum*100}%;background:${css('--put')}"></i></div></td>
+        <td>${t.ce_chg>0?(t.pe_chg/t.ce_chg).toFixed(2):'–'}</td><td class="${s.cls}"><b>${s.label}</b> · ${s.score}%</td></tr>`;}).join('');
+  $('tfTbl').querySelectorAll('tr[data-m]').forEach(r=>r.onclick=()=>$('intv').querySelector(`button[data-v="${r.dataset.m}"]`).click());
+}
+function setBars(c,labels,cd,pd,spotIdx,spot){
+  const call={label:'CALL',data:cd,backgroundColor:css('--call'),borderRadius:2},put={label:'PUT',data:pd,backgroundColor:css('--put'),borderRadius:2};
+  c.data.labels=labels;c.data.datasets=st.putFirst?[put,call]:[call,put];c.options.plugins.spotLine={index:spotIdx,spot};c.update();}
+function setCombo(labels,rows,m,spotIdx,spot){
+  const mkSide=(side,name,col)=>{const color=css(col);
+    const oi=rows.map(r=>r[side+'_oi']),ch=rows.map(r=>r[side+'_chg']);
+    return [{label:name+' OI',data:oi.map((v,i)=>Math.max(0,v-Math.max(ch[i],0))*m),backgroundColor:color,stack:side},
+      {label:name+' OI Increase',data:oi.map((v,i)=>Math.min(Math.max(ch[i],0),v)*m),backgroundColor:hatch(color),borderColor:color,borderWidth:1,stack:side},
+      {label:name+' OI Decrease',data:ch.map(v=>Math.max(-v,0)*m),backgroundColor:'transparent',borderColor:color,borderWidth:1.5,stack:side}];};
+  const c=mkSide('ce','CALL','--call'),p=mkSide('pe','PUT','--put');
+  combo.data.labels=labels;combo.data.datasets=st.putFirst?[...p,...c]:[...c,...p];combo.options.plugins.spotLine={index:spotIdx,spot};combo.update();}
+function render(){
+  const d=st.data,m=mult(),step=st.meta.step;let rows=d.rows;const atm=Math.round(d.spot/step)*step;
+  const n=+$('range').value;if(n){const i=rows.findIndex(r=>r.strike>=atm);rows=rows.slice(Math.max(0,i-n),i+n+1);}
+  const kmin=+$('kmin').value,kmax=+$('kmax').value;if(kmin)rows=rows.filter(r=>r.strike>=kmin);if(kmax)rows=rows.filter(r=>r.strike<=kmax);
+  const labels=rows.map(r=>r.strike),spotIdx=(()=>{const i=labels.findIndex(k=>k>=d.spot);if(i<=0)return Math.max(0,i);const a=labels[i-1],b=labels[i];return i-1+(d.spot-a)/(b-a);})(),spotTxt=(+d.spot).toFixed(1);
+  setBars(chg,labels,rows.map(r=>r.ce_chg*m),rows.map(r=>r.pe_chg*m),spotIdx,spotTxt);
+  setBars(tot,labels,rows.map(r=>r.ce_oi*m),rows.map(r=>r.pe_oi*m),spotIdx,spotTxt);
+  setCombo(labels,rows,m,spotIdx,spotTxt);
+  $('comboCard').style.display=st.view==='both'?'':'none';$('chgCard').style.display=st.view==='chg'?'':'none';$('totCard').style.display=st.view==='tot'?'':'none';
+  $('chgRange').textContent=d.from_ts?`${tstr(d.from_ts)} → ${tstr(d.to_ts)}`:`since open → ${tstr(d.to_ts)}`;
+  $('tlabel').textContent=tstr(d.to_ts);
+  pcrC.data.labels=d.trend.map(t=>tstr(t.ts));pcrC.data.datasets[0].data=d.trend.map(t=>t.pcr);pcrC.data.datasets[1].data=d.trend.map(t=>t.spot);pcrC.update();
+  flow.data.labels=pcrC.data.labels;flow.data.datasets[0].data=d.trend.map(t=>t.ce_chg);flow.data.datasets[1].data=d.trend.map(t=>t.pe_chg);flow.update();
+  renderSummary(d);const S=sentOf(d.totals.ce_chg,d.totals.pe_chg);
+  $('stats').innerHTML=
+    card('Market Sentiment',`<span class="sent">${S.label}</span>`,`${S.score}% (put vs call OI added)`,S.cls)+
+    card(st.symbol+' Spot',(+d.spot).toLocaleString('en-IN',{maximumFractionDigits:2}),`${d.spot_chg>=0?'▲':'▼'} ${d.spot_chg} in range`,d.spot_chg>=0?'up':'dn')+
+    card('PCR (total OI)',d.pcr??'–',`Change-PCR: ${d.chg_pcr??'–'}`)+
+    card('Max Pain',d.max_pain?.toLocaleString('en-IN')??'–',`ATM ${atm}`)+
+    card('Support (max Put OI)',d.support,'','pp')+card('Resistance (max Call OI)',d.resistance,'','cc')+
+    card('Total Call OI',fmt(d.totals.ce_oi*m),`Δ ${fmt(d.totals.ce_chg*m)}`)+card('Total Put OI',fmt(d.totals.pe_oi*m),`Δ ${fmt(d.totals.pe_chg*m)}`);
+  const tag=b=>{const c={'Long Buildup':'LB','Short Buildup':'SB','Short Covering':'SC','Long Unwinding':'LU','Writing':'SB','Unwinding':'SC'}[b];return c?`<span class="tag ${c}">${b}</span>`:b;};
+  $('tbl').innerHTML=`<tr><th>Call buildup</th><th>Call LTP</th><th>Call Vol</th><th>Call ΔOI</th><th>Call OI</th><th style="text-align:center">Strike</th><th>Put OI</th><th>Put ΔOI</th><th>Put Vol</th><th>Put LTP</th><th>Put buildup</th></tr>`+
+    rows.map(r=>`<tr class="${r.strike===atm?'atm':''}"><td>${tag(r.ce_build)}</td><td>${r.ce_ltp}</td><td>${fmt(r.ce_vol)}</td><td class="${r.ce_chg>=0?'up':'dn'}">${fmt(r.ce_chg*m)}</td><td>${fmt(r.ce_oi*m)}</td>
+      <td class="k">${r.strike}</td><td>${fmt(r.pe_oi*m)}</td><td class="${r.pe_chg>=0?'up':'dn'}">${fmt(r.pe_chg*m)}</td><td>${fmt(r.pe_vol)}</td><td>${r.pe_ltp}</td><td>${tag(r.pe_build)}</td></tr>`).join('');
+}
+
+// ---------- other tabs ----------
+const clip=(arr,key,spot,k=1)=>{const n=(+$('range').value)*k;if(!n)return arr;const step=st.meta.step,atm=Math.round(spot/step)*step;return arr.filter(r=>Math.abs(r[key]-atm)<=n*step);};
+const body=h=>{killDyn();$('otherBody').innerHTML=h;};
+const idxOf=(labels,spot)=>{const i=labels.findIndex(k=>k>=spot);if(i<=0)return Math.max(0,i);const a=labels[i-1],b=labels[i];return i-1+(spot-a)/(b-a);};
+const PAL=['#4f8cff','#f59e0b','#a78bfa','#34d399','#f472b6','#22d3ee'];
+const crore=v=>(v/1e7).toFixed(2)+' Cr';
+
+function rPcr(d){
+  const n=d.now,read=v=>v==null?'–':v>=1.3?'Leans bullish (heavy put writing)':v>=1?'Slightly bullish':v>=0.7?'Neutral':v>=0.5?'Slightly bearish':'Leans bearish (heavy call writing)';
+  body(`<div class="stats">${card('PCR (OI)',f2(n.pcr_oi),'Put OI ÷ Call OI')}${card('Change PCR',f2(n.pcr_chg),'Put OI added ÷ Call OI added')}${card('Volume PCR',f2(n.pcr_vol),'Put volume ÷ Call volume')}${card('Reading',`<span style="font-size:15px">${read(n.pcr_oi)}</span>`,'')}</div>
+   <div class="card"><h3>PCR through the day vs ${st.symbol}</h3><div class="chartbox"><canvas id="d1"></canvas></div></div>
+   <div class="card"><h3>PCR by expiry</h3><div style="overflow:auto"><table class="tf"><tr><th>Expiry</th><th>PCR (OI)</th><th>Change PCR</th><th>Volume PCR</th></tr>${d.by_expiry.map(e=>`<tr><td><b>${e.expiry}</b></td><td>${f2(e.pcr_oi)}</td><td>${f2(e.pcr_chg)}</td><td>${f2(e.pcr_vol)}</td></tr>`).join('')}</table></div>
+   <p class="note">PCR above 1 means more Put OI than Call OI. Put writers are defending lower levels, which many traders read as supportive. Below 0.7 means call writers dominate. Treat it as a mood gauge, not a signal on its own.</p></div>`);
+  const L=d.trend.map(t=>tstr(t.ts));
+  mk('d1',{type:'line',data:{labels:L,datasets:[{label:'PCR (OI)',data:d.trend.map(t=>t.pcr_oi),borderColor:'#fbbf24',pointRadius:0,yAxisID:'y',tension:.2},{label:'Volume PCR',data:d.trend.map(t=>t.pcr_vol),borderColor:'#a78bfa',pointRadius:0,yAxisID:'y',tension:.2},{label:'Spot',data:d.trend.map(t=>t.spot),borderColor:'#4f8cff',pointRadius:0,yAxisID:'y1',tension:.2}]},options:lineOpt(true)});
+}
+function rPain(d){
+  const cv=clip(d.curve,'strike',d.spot,2),diff=d.spot-d.mp,L=cv.map(r=>r.strike);
+  body(`<div class="stats">${card('Max Pain',d.mp?.toLocaleString('en-IN')??'–','strike where option buyers lose most')}${card(st.symbol+' Spot',(+d.spot).toFixed(2),'')}${card('Spot − Max Pain',(diff>=0?'+':'')+diff.toFixed(0)+' pts',diff>=0?'spot is above max pain':'spot is below max pain',diff>=0?'up':'dn')}</div>
+   <div class="card"><h3>Total payout at each possible expiry price <small style="color:var(--mut);font-weight:400">lowest bar = max pain</small></h3><div class="chartbox"><canvas id="d1"></canvas></div></div>
+   <div class="card"><h3>Max pain through the day vs spot</h3><div class="chartbox" style="height:280px"><canvas id="d2"></canvas></div></div>
+   <div class="card"><h3>Max pain by expiry</h3><table class="tf"><tr><th>Expiry</th><th>Max pain</th></tr>${d.by_expiry.map(e=>`<tr><td><b>${e.expiry}</b></td><td>${e.mp?.toLocaleString('en-IN')??'–'}</td></tr>`).join('')}</table>
+   <p class="note">Max pain is the price where the total money paid out to option buyers at expiry would be smallest. Near expiry, price sometimes drifts toward it, but it is not a rule, and a strong news move can override it. It matters most in the last day or two before expiry.</p></div>`);
+  const mx=Math.min(...cv.map(r=>r.pain));
+  mk('d1',{type:'bar',data:{labels:L,datasets:[{label:'Total payout (₹ Cr)',data:cv.map(r=>r.pain/1e7),backgroundColor:cv.map(r=>r.pain===mx?'#f59e0b':css('--acc')),borderRadius:2}]},
+    options:{maintainAspectRatio:false,plugins:{legend:{display:false},spotLine:{index:idxOf(L,d.spot),spot:(+d.spot).toFixed(1)}},scales:{x:{ticks:{color:css('--mut'),maxRotation:60},grid:{display:false}},y:{ticks:{color:css('--mut')},grid:{color:css('--line')}}}}});
+  mk('d2',{type:'line',data:{labels:d.trend.map(t=>tstr(t.ts)),datasets:[{label:'Max pain',data:d.trend.map(t=>t.mp),borderColor:'#f59e0b',pointRadius:0,stepped:true,yAxisID:'y'},{label:'Spot',data:d.trend.map(t=>t.spot),borderColor:'#4f8cff',pointRadius:0,yAxisID:'y1',tension:.2}]},options:lineOpt(true)});
+}
+function rGex(d){
+  const rows=clip(d.rows,'strike',d.spot,2),L=rows.map(r=>r.strike),pos=d.total>=0;
+  body(`<div class="stats">${card('Net gamma exposure',crore(d.total),'per 1% move in '+st.symbol,pos?'up':'dn')}${card('Call wall',d.call_wall,'most call gamma · likely ceiling','cc')}${card('Put wall',d.put_wall,'most put gamma · likely floor','pp')}${card('Gamma flip (approx.)',d.flip??'–','where net gamma changes sign')}${card('Regime',`<span style="font-size:15px">${pos?'Positive gamma':'Negative gamma'}</span>`,pos?'moves tend to be dampened':'moves tend to be amplified',pos?'up':'dn')}</div>
+   <div class="card"><h3>Gamma exposure by strike (₹ Cr per 1% move)<span><span class="cc">■ Call gamma (+)</span> <span class="pp">■ Put gamma (−)</span></span></h3><div class="chartbox"><canvas id="d1"></canvas></div></div>
+   <div class="card"><p class="note"><b>In simple words:</b> option sellers (market makers) hedge by buying and selling the index. When net gamma is positive they buy dips and sell rallies, which calms the market. When it is negative they do the opposite, which can speed moves up. The walls are the strikes with the most gamma, and prices often stall near them. This uses the usual assumption that dealers are long calls and short puts, which is a rough guess, so treat it as context, not a signal. Gamma is calculated from the IV in the option chain, using the lot size you set above.</p></div>`);
+  mk('d1',{type:'bar',data:{labels:L,datasets:[{label:'Call gamma',data:rows.map(r=>r.call_gex/1e7),backgroundColor:css('--call'),stack:'g'},{label:'Put gamma',data:rows.map(r=>r.put_gex/1e7),backgroundColor:css('--put'),stack:'g'}]},
+    options:{maintainAspectRatio:false,plugins:{legend:{display:false},spotLine:{index:idxOf(L,d.spot),spot:(+d.spot).toFixed(1)}},scales:{x:{stacked:true,ticks:{color:css('--mut'),maxRotation:60},grid:{display:false}},y:{stacked:true,ticks:{color:css('--mut')},grid:{color:css('--line')}}}}});
+}
+function rChain(d){
+  const rows=clip(d.rows,'strike',d.spot,1),m=mult(),step=st.meta.step,atm=Math.round(d.spot/step)*step,g=(v,k)=>(+v).toFixed(k);
+  const head='<th>OI</th><th>ΔOI</th><th>Volume</th><th>IV</th><th class="gk">Delta</th><th class="gk">Gamma</th><th class="gk">Theta</th><th class="gk">Vega</th><th>LTP</th>';
+  const headP='<th>LTP</th><th class="gk">Vega</th><th class="gk">Theta</th><th class="gk">Gamma</th><th class="gk">Delta</th><th>IV</th><th>Volume</th><th>ΔOI</th><th>OI</th>';
+  const ce=r=>`<td>${fmt(r.ce_oi*m)}</td><td class="${r.ce_chg>=0?'up':'dn'}">${fmt(r.ce_chg*m)}</td><td>${fmt(r.ce_vol)}</td><td>${g(r.ce_iv,1)}</td><td class="gk">${g(r.ce_delta,2)}</td><td class="gk">${g(r.ce_gamma,5)}</td><td class="gk">${g(r.ce_theta,1)}</td><td class="gk">${g(r.ce_vega,1)}</td><td><b>${r.ce_ltp}</b></td>`;
+  const pe=r=>`<td><b>${r.pe_ltp}</b></td><td class="gk">${g(r.pe_vega,1)}</td><td class="gk">${g(r.pe_theta,1)}</td><td class="gk">${g(r.pe_gamma,5)}</td><td class="gk">${g(r.pe_delta,2)}</td><td>${g(r.pe_iv,1)}</td><td>${fmt(r.pe_vol)}</td><td class="${r.pe_chg>=0?'up':'dn'}">${fmt(r.pe_chg*m)}</td><td>${fmt(r.pe_oi*m)}</td>`;
+  body(`<div class="stats">${card('Expiry',d.expiry,'pick another in the Expiry box')}${card(st.symbol+' Spot',(+d.spot).toFixed(2),'')}${card('PCR (OI)',f2(d.pcr),'')}</div>
+   <div class="card"><h3>Option Chain · ${d.expiry}<small style="color:var(--mut);font-weight:400">Settings → show all Greeks</small></h3>
+   <div class="chain ${st.allg?'allg':''}"><table><thead><tr><th colspan="${st.allg?9:5}" class="cc" style="text-align:center">CALLS</th><th rowspan="2" style="text-align:center">STRIKE</th><th colspan="${st.allg?9:5}" class="pp" style="text-align:center">PUTS</th></tr><tr>${head}${headP}</tr></thead>
+   <tbody>${rows.map(r=>`<tr class="${r.strike===atm?'atm':''}">${ce(r)}<td class="k">${r.strike}</td>${pe(r)}</tr>`).join('')}</tbody></table></div>
+   <p class="note">IV comes from NSE. Greeks (Delta, Gamma, Theta per day, Vega per 1% IV) are calculated from it with the Black-Scholes formula at a 7% interest rate, so small differences from your broker are normal.</p></div>`);
+}
+function rMulti(d){
+  if(!st.multi.length) st.multi=d.strikes.slice();
+  const L=d.times.map(tstr);
+  const chip=k=>`<button data-k="${k}" class="${st.multi.includes(k)?'on':''}">${k}</button>`;
+  body(`<div class="card"><h3>Pick strikes to compare <small style="color:var(--mut);font-weight:400">up to 6 · solid line = Call, dashed = Put</small></h3><div class="chips" id="chips">${d.available.map(chip).join('')}</div></div>
+   <div class="card"><h3>Open interest</h3><div class="chartbox" style="height:280px"><canvas id="d1"></canvas></div></div>
+   <div class="card"><h3>Change in OI since open</h3><div class="chartbox" style="height:280px"><canvas id="d2"></canvas></div></div>
+   <div class="card"><h3>Volume</h3><div class="chartbox" style="height:280px"><canvas id="d3"></canvas></div></div>`);
+  $('chips').querySelectorAll('button').forEach(b=>b.onclick=()=>{const k=+b.dataset.k,i=st.multi.indexOf(k);if(i>=0)st.multi.splice(i,1);else if(st.multi.length<6)st.multi.push(k);loadData();});
+  const m=mult(),mkSet=(a,b)=>d.strikes.flatMap((k,i)=>[{label:k+' CE',data:d.series[k][a].map(v=>v*m),borderColor:PAL[i%6],pointRadius:0,tension:.2},{label:k+' PE',data:d.series[k][b].map(v=>v*m),borderColor:PAL[i%6],borderDash:[5,4],pointRadius:0,tension:.2}]);
+  const opt={maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{labels:{color:'#8a96b0',boxWidth:18}},tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${fmt(c.raw)}`}}},scales:{x:{ticks:{color:'#8a96b0',maxTicksLimit:10},grid:{display:false}},y:{ticks:{color:'#8a96b0',callback:v=>fmt(v)},grid:{color:css('--line')}}}};
+  mk('d1',{type:'line',data:{labels:L,datasets:mkSet('ce_oi','pe_oi')},options:opt});
+  mk('d2',{type:'line',data:{labels:L,datasets:mkSet('ce_chg','pe_chg')},options:opt});
+  mk('d3',{type:'line',data:{labels:L,datasets:mkSet('ce_vol','pe_vol')},options:opt});
+}
+async function loadTab(to){
+  const base={symbol:st.symbol,day:$('day').value,expiry:$('expiry').value,to,lot:$('lot').value||1};let d;
+  try{
+    if(st.tab==='multi'){d=await api('/api/multi',{...base,strikes:st.multi.join(',')});}
+    else d=await api({pcr:'/api/pcr',pain:'/api/maxpain',gex:'/api/gex',chain:'/api/chain'}[st.tab],base);
+  }catch(e){showMsg('Could not load this tab: '+e);return;}
+  if(d.error){showMsg(d.error);return;}
+  $('msg').style.display='none';setView();$('tlabel').textContent=tstr(to);
+  ({multi:rMulti,pcr:rPcr,pain:rPain,gex:rGex,chain:rChain})[st.tab](d);
+}
+
+
+// ---------- symbol picker (indices + F&O stocks, recent, starred) ----------
+st.syms={indices:[{s:'NIFTY',ok:true}],stocks:[]};
+let SYMSTORE={recent:[],stars:[]};
+try{const x=JSON.parse(localStorage.getItem('oiSyms')||'{}');SYMSTORE.recent=x.recent||[];SYMSTORE.stars=x.stars||[];}catch(e){}
+const saveSyms=()=>{try{localStorage.setItem('oiSyms',JSON.stringify(SYMSTORE));}catch(e){}};
+const icoColor=s=>{let h=0;for(const c of s)h=(h*31+c.charCodeAt(0))%360;return `hsl(${h},45%,38%)`;};
+const icoHtml=s=>`<span class="ico" style="background:${icoColor(s)}">${s==='NIFTY'?'50':s.slice(0,2)}</span>`;
+const allSyms=()=>[...st.syms.indices.filter(x=>x.ok).map(x=>x.s),...st.syms.stocks];
+function drawSyms(){
+  const q=$('symQ').value.trim().toUpperCase(),match=s=>!q||s.includes(q),cur=st.symbol;
+  const item=(s,ok=true)=>`<div class="it ${s===cur?'cur':''} ${ok?'':'off'}" data-s="${s}" data-ok="${ok?1:0}">${icoHtml(s)}<span class="nm">${s}</span>${ok?'':'<small>BSE</small>'}<span class="star ${SYMSTORE.stars.includes(s)?'on':''}" data-star="${s}">${SYMSTORE.stars.includes(s)?'★':'☆'}</span></div>`;
+  const chip=s=>`<span class="chip" data-s="${s}">${icoHtml(s)}${s}</span>`;
+  let h='';
+  if(!q){
+    h+=`<h5><span>🕘 RECENT</span><a id="clr">Clear</a></h5>`+(SYMSTORE.recent.length?SYMSTORE.recent.map(chip).join(''):'<div class="hint">Symbols you open appear here</div>');
+    h+=`<h5><span>★ STARRED</span></h5>`+(SYMSTORE.stars.length?SYMSTORE.stars.map(chip).join(''):'<div class="hint">☆ Star any symbol to keep it here</div>');
+  }
+  const ix=st.syms.indices.filter(x=>match(x.s)),sk=st.syms.stocks.filter(match);
+  if(ix.length)h+=`<h5><span>INDEX - (${ix.length})</span></h5>`+ix.map(x=>item(x.s,x.ok)).join('');
+  if(sk.length)h+=`<h5><span>STOCKS - (${sk.length})</span></h5>`+sk.slice(0,q?300:400).map(s=>item(s)).join('');
+  if(!ix.length&&!sk.length)h+='<div class="hint">No match</div>';
+  $('symList').innerHTML=h;
+  $('symList').querySelectorAll('.star').forEach(e=>e.onclick=ev=>{ev.stopPropagation();const s=e.dataset.star,i=SYMSTORE.stars.indexOf(s);if(i>=0)SYMSTORE.stars.splice(i,1);else SYMSTORE.stars.push(s);saveSyms();drawSyms();});
+  $('symList').querySelectorAll('[data-s]').forEach(e=>e.onclick=()=>{if(e.dataset.ok==='0')return;setSymbol(e.dataset.s);});
+  const c=$('clr');if(c)c.onclick=()=>{SYMSTORE.recent=[];saveSyms();drawSyms();};
+}
+function setSymbol(s){
+  $('symDd').classList.remove('open');if(!s)return;
+  if(s!==st.symbol){st.symbol=s;st.multi=[];st.data=null;$('expiry').innerHTML='';
+    SYMSTORE.recent=[s,...SYMSTORE.recent.filter(x=>x!==s)].slice(0,6);saveSyms();refresh(false);}
+  drawGuide();$('symName').textContent=s;$('symIco').textContent=s==='NIFTY'?'50':s.slice(0,2);$('symIco').style.background=icoColor(s);
+}
+$('symBtn').onclick=e=>{if(e.target.id==='symPrev'||e.target.id==='symNext')return;$('symDd').classList.toggle('open');$('symQ').value='';drawSyms();if($('symDd').classList.contains('open'))$('symQ').focus();};
+$('symQ').oninput=drawSyms;
+const stepSym=d=>{const a=allSyms(),i=a.indexOf(st.symbol);setSymbol(a[(i+d+a.length)%a.length]);};
+$('symPrev').onclick=e=>{e.stopPropagation();stepSym(-1);};$('symNext').onclick=e=>{e.stopPropagation();stepSym(1);};
+document.addEventListener('click',e=>{if(!e.target.closest('.symwrap'))$('symDd').classList.remove('open');});
+
+
+// ---------- per-symbol guide ----------
+const DESC={
+  NIFTY:'NIFTY 50 is the main benchmark index of the National Stock Exchange. It tracks 50 of the biggest listed companies, so its options are the most traded in India. That heavy trading makes its open interest a good picture of what option writers and buyers expect for the broad market.',
+  BANKNIFTY:'BANKNIFTY tracks the largest banking stocks on the NSE. Banks are a big part of the market and the index moves faster than NIFTY, so its option prices and open interest can change quickly during the day. Many traders watch it for sharp intraday moves.',
+  FINNIFTY:'FINNIFTY tracks financial services companies such as banks, insurers and other lenders. It is broader than BANKNIFTY but trades less, so the open interest is thinner and a few large positions can change the picture.',
+  MIDCPNIFTY:'MIDCPNIFTY tracks a select group of mid-sized companies. Option volumes are lower than NIFTY, so open interest builds in fewer strikes and the signals can be less steady. Be careful with very short timeframes here.',
+  NIFTYNXT50:'NIFTYNXT50 tracks the next 50 large companies after the NIFTY 50. Its options trade much less than NIFTY, so open interest is thin, and a single large order can swing the numbers.'
+};
+function guideHtml(sym){
+  const isIdx=!!DESC[sym],intro=DESC[sym]||`${sym} is a stock with options traded on the NSE. Stock options trade far less than index options, so the open interest is often spread over a few strikes. A single large position can change the picture, so check the volume before trusting a signal.`;
+  const kind=isIdx?'index':'stock';
+  return `<div class="card"><h2>About ${sym} open interest</h2><p>${intro} Open interest (OI) is the number of option contracts still open. Rising OI means new money is entering. Falling OI means positions are being closed.</p></div>
+  <div class="card"><h2>${sym} OI buildup: quick reference</h2><div style="overflow:auto"><table><tr><th>Price</th><th>Open interest</th><th>Classification</th><th>Common reading</th></tr>
+   <tr><td>Rising</td><td>Rising</td><td>Long buildup</td><td>Fresh longs entering; bullish move with conviction</td></tr>
+   <tr><td>Falling</td><td>Rising</td><td>Short buildup</td><td>Fresh shorts entering; bearish trend strengthening</td></tr>
+   <tr><td>Rising</td><td>Falling</td><td>Short covering</td><td>Shorts exiting; the rally often fades once covering ends</td></tr>
+   <tr><td>Falling</td><td>Falling</td><td>Long unwinding</td><td>Longs exiting; support below weakening</td></tr>
+   <tr><td>Flat</td><td>Rising</td><td>Range writing</td><td>Writers selling both sides; consolidation expected</td></tr></table></div>
+   <p>This table compares ${sym}'s price change with its OI change to classify what traders are doing. Buildups usually carry more follow-through than covering or unwinding, because fresh money is committing while exits just close old positions. In this dashboard, pick a timeframe (1m to 3h) and the strike table tags each strike with one of these labels. The Market Sentiment card compares how much Put OI and Call OI was added and refreshes every 30 seconds.</p></div>
+  <div class="card"><h2>How to use this ${sym} dashboard</h2><ol>
+   <li><b>Select symbol and expiry.</b> Pick ${sym} and the expiry you want from the boxes at the top.</li>
+   <li><b>Read the OI chart.</b> The strikes with the largest Call and Put OI bars are the likely resistance and support levels for that expiry.</li>
+   <li><b>Switch to the Change view.</b> It shows where new positions are being built right now, not just where old ones sit.</li>
+   <li><b>Read the Market Sentiment card and the timeframe table.</b> If 15m, 30m and 1h all point the same way, the signal is stronger than a single timeframe.</li>
+   <li><b>Confirm with Max Pain and PCR.</b> Check the Max Pain and Put-Call Ratio tabs, and price action, before placing a trade.</li></ol></div>
+  <div class="card"><h2>${sym} open interest: frequently asked questions</h2>
+   <details><summary>What is open interest in ${sym} options?</summary><p>It is the number of ${sym} option contracts that are still open, meaning not yet closed or expired. It rises when new buyers and sellers open positions and falls when positions are closed.</p></details>
+   <details><summary>How do I find support and resistance for ${sym}?</summary><p>Look for the strike with the most Put OI (often acts as support) and the strike with the most Call OI (often acts as resistance). Option writers tend to defend those levels, but a strong move can break them.</p></details>
+   <details><summary>Can I use ${sym} OI for intraday trades?</summary><p>Yes, but use the change in OI over 15 minutes to 1 hour, not the 1-minute view, which is noisy. Wait for the first 20 to 30 minutes after the open, when the numbers settle. Always confirm with price.</p></details>
+   <details><summary>What is the difference between buildup and covering?</summary><p>Buildup means OI is rising, so new positions are being opened. Covering or unwinding means OI is falling, so old positions are being closed. Buildups usually show stronger conviction.</p></details>
+   <details><summary>How often does the data refresh?</summary><p>This dashboard asks for new data every 30 seconds. NSE usually publishes a new ${kind==='index'?'option chain':'option chain'} snapshot about once a minute, so the numbers may stay the same for two refreshes in a row.</p></details>
+   <p style="font-size:12.5px">This is for learning how to read the data. It is not trading advice, and options carry a high risk of loss.</p></div>`;
+}
+const drawGuide=()=>{$('guide').innerHTML=guideHtml(st.symbol);};
+
+// ---------- plumbing ----------
+function setView(){const oi=st.tab==='oi';$('guide').style.display=oi?'':'none';$('v-oi').style.display=oi?'':'none';$('v-other').style.display=oi?'none':'';}
+function showMsg(t){$('msg').textContent=t;$('msg').style.display='';$('guide').style.display='none';$('v-oi').style.display='none';$('v-other').style.display='none';}
+async function loadMeta(keepDay){
+  const q={symbol:st.symbol};if(keepDay&&$('day').value)q.day=$('day').value;
+  const m=await api('/api/meta',q);st.meta=m;
+  const s=$('status');s.textContent=(m.demo?'DEMO · ':'')+m.status;s.className='pill '+(m.status.startsWith('error')?'err':m.status==='live'?'live':'');
+  const dsel=$('day'),cur=dsel.value;dsel.innerHTML=m.days.map(d=>`<option>${d}</option>`).join('');dsel.value=keepDay&&cur?cur:(m.day||'');
+  const esel=$('expiry'),ce=esel.value;esel.innerHTML='<option value="ALL">All tracked expiries</option>'+m.expiries.map(e=>`<option>${e}</option>`).join('');
+  esel.value=[...esel.options].some(o=>o.value===ce)?ce:(m.expiries[0]||'ALL');
+  const atEnd=+$('tslider').value>=st.times.length-1;
+  st.times=m.times;$('tslider').max=Math.max(0,m.times.length-1);
+  if(st.mode==='live'||atEnd)$('tslider').value=m.times.length-1;
+}
+async function loadData(){
+  if(!st.times.length){showMsg('Waiting for the first snapshot from NSE… (keeps trying). Status: '+(st.meta?.status||''));return;}
+  const to=st.times[+$('tslider').value]||st.times.at(-1);
+  if(st.tab!=='oi')return loadTab(to);
+  const q={symbol:st.symbol,day:$('day').value,expiry:$('expiry').value,to};if(st.intv)q.from=to-st.intv*60;
+  const d=await api('/api/oi',q);
+  if(d.error){showMsg(d.error);return;}
+  $('msg').style.display='none';setView();st.data=d;render();loadTimeframes(d.to_ts);
+}
+async function refresh(keepDay){await loadMeta(keepDay);await loadData();}
+function onView(){if(st.tab!=='oi'){loadData();return;}if(st.data){render();loadTimeframes(st.data.to_ts);}}
+
+seg('mode','mode',()=>refresh(st.mode==='hist'));
+seg('view','view',()=>st.data&&render());
+seg('intv','intv',loadData);
+$('tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{st.tab=b.dataset.t;$('tabs').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));document.body.dataset.tab=st.tab;setView();loadData();});
+$('day').onchange=()=>{st.mode='hist';$('mode').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v==='hist'));refresh(true);};
+$('expiry').onchange=loadData;$('tslider').oninput=loadData;
+['range','kmin','kmax','units','lot'].forEach(id=>$(id).onchange=onView);
+$('reset').onclick=()=>{$('range').value='10';$('kmin').value='';$('kmax').value='';$('units').value='1';$('sLot').checked=false;st.multi=[];$('tslider').value=$('tslider').max;$('intv').querySelector('button').click();};
+$('replay').onclick=()=>{
+  if(st.replay){clearInterval(st.replay);st.replay=null;$('replay').textContent='▶ Replay';return;}
+  $('tslider').value=0;$('replay').textContent='⏸ Stop';
+  st.replay=setInterval(async()=>{const s=$('tslider');if(+s.value>=+s.max){$('replay').click();return;}s.value=+s.value+1;await loadData();},700);
+};
+// settings panel
+$('gear').onclick=()=>$('panel').classList.toggle('open');
+$('sPut').checked=st.putFirst;$('sSwap').checked=st.swap;$('sGk').checked=st.allg;
+$('sPut').onchange=e=>{st.putFirst=e.target.checked;applySet();onView();};
+$('sSwap').onchange=e=>{st.swap=e.target.checked;applySet();onView();};
+$('sGk').onchange=e=>{st.allg=e.target.checked;applySet();if(st.tab==='chain')loadData();};
+$('sLot').onchange=e=>{$('units').value=e.target.checked?'lot':'1';onView();};
+// clock + 30-second countdown
+let left=30;
+setInterval(()=>{$('clock').textContent=new Date().toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+' IST';
+  const el=$('cd');if(st.mode!=='live'||st.replay){el.textContent='⏸ auto-refresh paused';left=30;return;}
+  left--;if(left<=0){left=30;el.textContent='⟳ refreshing…';refresh(true);return;}el.textContent='⟳ next refresh in '+left+'s';},1000);
+$('cd').onclick=()=>{if(st.mode==='live'){left=30;refresh(true);}};
+(async()=>{try{const d=await api('/api/symbols',{});if(d&&d.indices)st.syms=d;}catch(e){}setSymbol(st.symbol);refresh(false);})();
+</script>
+</body>
+</html>
